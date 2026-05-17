@@ -20,6 +20,8 @@ import time
 import json
 import os
 import sys
+import base64
+import secrets
 import serial.tools.list_ports
 
 # ─── Глобальные константы ────────────────────────────────────────────────────
@@ -49,6 +51,11 @@ PSK_TYPES = [
     "По умолчанию (AQ==)",
     "Без шифрования (пустой)",
     "Пользовательский",
+]
+
+PSK_LENGTH_OPTIONS = [
+    "128 бит (16 байт)",
+    "256 бит (32 байта)",
 ]
 
 ROLE_OPTIONS = [
@@ -453,6 +460,42 @@ class MeshtasticConfigurator(ctk.CTk):
         self._labelled_entry(r3, "Пользовательский PSK:", self.ch_psk_custom, width=340,
                              placeholder="Base64 или Hex ключ")
 
+        # Строка генерации ключа
+        r_gen = ctk.CTkFrame(sec_ch, fg_color="transparent")
+        r_gen.pack(fill="x", padx=8, pady=(0, 4))
+
+        lbl_gen = ctk.CTkLabel(r_gen, text="Длина ключа:", text_color=C_FG,
+                               font=ctk.CTkFont(size=12))
+        lbl_gen.pack(side="left", padx=(8, 4))
+
+        self.psk_length_var = tk.StringVar(value=PSK_LENGTH_OPTIONS[0])
+        self.combo_psk_length = ctk.CTkComboBox(
+            r_gen, variable=self.psk_length_var, values=PSK_LENGTH_OPTIONS,
+            width=200, height=30,
+            fg_color=C_INPUT_BG, text_color=C_INPUT_FG,
+            border_color=C_BORDER, button_color=C_ACCENT,
+            button_hover_color=C_ACCENT_HOVER,
+        )
+        self.combo_psk_length.pack(side="left", padx=4)
+
+        btn_generate = ctk.CTkButton(
+            r_gen, text="🔑 Сгенерировать", width=160, height=30,
+            fg_color=C_ACCENT, text_color="#000000",
+            hover_color=C_ACCENT_HOVER,
+            font=ctk.CTkFont(size=12, weight="bold"),
+            command=self._generate_psk,
+        )
+        btn_generate.pack(side="left", padx=8)
+
+        btn_copy = ctk.CTkButton(
+            r_gen, text="📋 Копировать", width=120, height=30,
+            fg_color=C_INPUT_BG, text_color=C_FG,
+            hover_color=C_DISABLED,
+            border_color=C_BORDER, border_width=1,
+            command=self._copy_psk,
+        )
+        btn_copy.pack(side="left", padx=4)
+
         r4 = ctk.CTkFrame(sec_ch, fg_color="transparent")
         r4.pack(fill="x", padx=8, pady=4)
         self.chk_uplink = ctk.CTkCheckBox(
@@ -686,6 +729,37 @@ class MeshtasticConfigurator(ctk.CTk):
         def _update():
             self.lbl_status.configure(text=text, text_color=color)
         self.after(0, _update)
+
+    def _generate_psk(self):
+        """Генерирует случайный PSK-ключ и заполняет поле (ПРАВИЛО 4)."""
+        length_str = self.psk_length_var.get()
+        if "128" in length_str:
+            num_bytes = 16
+        else:
+            num_bytes = 32
+
+        # Генерация криптографически стойкого случайного ключа
+        raw_bytes = secrets.token_bytes(num_bytes)
+        b64_key = base64.b64encode(raw_bytes).decode("ascii")
+
+        # Заполняем поле и переключаем тип на "Пользовательский"
+        self.ch_psk_custom.set(b64_key)
+        self.ch_psk_type.set(PSK_TYPES[2])
+
+        hex_preview = raw_bytes.hex().upper()
+        self._log(f"🔑 Сгенерирован PSK: {b64_key}")
+        self._log(f"   Длина: {num_bytes * 8} бит ({num_bytes} байт)")
+        self._log(f"   Hex: {hex_preview}")
+
+    def _copy_psk(self):
+        """Копирует текущий PSK в буфер обмена."""
+        psk = self.ch_psk_custom.get().strip()
+        if not psk:
+            self._log("⚠️ Нет ключа для копирования")
+            return
+        self.clipboard_clear()
+        self.clipboard_append(psk)
+        self._log(f"📋 PSK скопирован в буфер обмена: {psk[:20]}...")
 
     def _refresh_ports(self):
         """Обновляет список доступных COM-портов."""
